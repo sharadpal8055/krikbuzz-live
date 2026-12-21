@@ -1,0 +1,23 @@
+# Dependencies
+node_modules/
+.pnp/
+.pnp.js
+
+# Environment secrets
+.env
+.env.*
+!.env.example
+
+# Build outputs
+dist/
+build/
+.next/
+out/
+
+# Logs & caches
+*.log
+npm-debug.log*
+.DS_Store
+Thumbs.db
+coverage/
+.turbo/
