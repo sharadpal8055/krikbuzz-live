@@ -5,12 +5,18 @@ import { seedDatabase } from "./config/seed";
 import { createApp } from "./app";
 import { initWebSocketHub, closeWebSocketHub } from "./ws/hub";
 import { initPredictionScorer } from "./services/predictionScorer";
+import {
+  initAiCommentaryHook,
+  initInningsSummaryHook,
+} from "./services/aiService";
 import { startDemoSimulator, stopDemoSimulator } from "./services/simulator";
 
 async function bootstrap() {
   await connectDB();
   await seedDatabase();
   initPredictionScorer();
+  initAiCommentaryHook();
+  initInningsSummaryHook();
 
   const app = createApp();
   const server = http.createServer(app);

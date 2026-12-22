@@ -108,6 +108,8 @@ let hookRegistered = false;
 export function initPredictionScorer(): void {
   if (hookRegistered) return;
   hookRegistered = true;
-  registerOverCompletedHook(scoreCompletedOver);
+  registerOverCompletedHook(async (event) => {
+    await scoreCompletedOver(event);
+  });
   console.log("[predictions] Auto-scorer hook registered");
 }
