@@ -27,6 +27,15 @@ export function createApp() {
     })
   );
   app.use(express.json({ limit: "64kb" }));
+  app.get("/", (_req, res) => {
+  res.json({
+    service: "krikbuzz-api",
+    status: "ok",
+    health: "/api/health",
+    matches: "/api/matches",
+    ws: "/ws",
+  });
+});
 
   app.use("/api/health", healthRouter);
   app.use("/api/auth", authRouter);
