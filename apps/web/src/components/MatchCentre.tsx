@@ -1,7 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useState, type KeyboardEvent } from "react";
-import { AlertTriangle, RotateCcw } from "lucide-react";
+import { useCallback, useEffect, useMemo, useState, type KeyboardEvent } from "react";
+import { AlertTriangle, RotateCcw, Sparkles } from "lucide-react";
 import { api } from "@/lib/api";
 import { useMatchSocket } from "@/lib/useMatchSocket";
 import type { AuthUser, PredictionRecord } from "@/lib/types";
@@ -12,12 +12,13 @@ import { PredictionPanel } from "./PredictionPanel";
 import { LeaderboardPanel } from "./LeaderboardPanel";
 import { ChatPanel } from "./ChatPanel";
 import { AskMatchPanel } from "./AskMatchPanel";
+import { AdminPanel } from "./AdminPanel";
 import { AuthModal } from "./AuthModal";
 import { Button } from "./ui/button";
 
-type TabId = "commentary" | "predict" | "leaderboard" | "chat" | "ask";
+type TabId = "commentary" | "predict" | "leaderboard" | "chat" | "ask" | "admin";
 
-const TABS: Array<{ id: TabId; label: string }> = [
+const BASE_TABS: Array<{ id: TabId; label: string }> = [
   { id: "commentary", label: "Commentary" },
   { id: "predict", label: "Predict" },
   { id: "leaderboard", label: "Leaderboard" },
@@ -43,10 +44,25 @@ export function MatchCentre({ matchId }: { matchId: string }) {
     loading,
     error,
     replayedCount,
+    offlineCacheSavedAt,
     retry,
     refreshLeaderboard,
     appendChatMessage,
   } = useMatchSocket(matchId);
+
+  const tabs = useMemo(
+    () =>
+      user?.role === "admin"
+        ? [...BASE_TABS, { id: "admin" as TabId, label: "Admin" }]
+        : BASE_TABS,
+    [user?.role]
+  );
+
+  // Register PWA service worker once so offline app shell stays cached
+  useEffect(() => {
+    if (typeof window === "undefined" || !("serviceWorker" in navigator)) return;
+    navigator.serviceWorker.register("/sw.js").catch(() => {});
+  }, []);
 
   const loadMyPredictions = useCallback(
     async (authToken: string) => {
@@ -81,12 +97,17 @@ export function MatchCentre({ matchId }: { matchId: string }) {
       });
   }, [loadMyPredictions]);
 
-  // Refresh user's scored prediction rows whenever leaderboard updates
   useEffect(() => {
     if (token) {
       void loadMyPredictions(token);
     }
   }, [leaderboard.length, match?.currentOver, match?.cycleId, loadMyPredictions, token]);
+
+  useEffect(() => {
+    if (activeTab === "admin" && user?.role !== "admin") {
+      setActiveTab("commentary");
+    }
+  }, [activeTab, user?.role]);
 
   const handleAuthSuccess = (newToken: string, newUser: AuthUser) => {
     setToken(newToken);
@@ -107,28 +128,35 @@ export function MatchCentre({ matchId }: { matchId: string }) {
   };
 
   const handleTabKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
-    const idx = TABS.findIndex((t) => t.id === activeTab);
+    const idx = tabs.findIndex((t) => t.id === activeTab);
     if (e.key === "ArrowRight") {
       e.preventDefault();
-      setActiveTab(TABS[(idx + 1) % TABS.length].id);
+      setActiveTab(tabs[(idx + 1) % tabs.length].id);
     } else if (e.key === "ArrowLeft") {
       e.preventDefault();
-      setActiveTab(TABS[(idx - 1 + TABS.length) % TABS.length].id);
+      setActiveTab(tabs[(idx - 1 + tabs.length) % tabs.length].id);
     } else if (e.key === "Home") {
       e.preventDefault();
-      setActiveTab(TABS[0].id);
+      setActiveTab(tabs[0].id);
     } else if (e.key === "End") {
       e.preventDefault();
-      setActiveTab(TABS[TABS.length - 1].id);
+      setActiveTab(tabs[tabs.length - 1].id);
     }
   };
+
+  const latestSummary =
+    match && match.summaryHistory.length > 0
+      ? match.summaryHistory[match.summaryHistory.length - 1]
+      : null;
 
   return (
     <div className="min-h-screen bg-stadium-bg">
       <ScoreboardHeader
+        matchId={matchId}
         match={match}
         status={status}
         replayedCount={replayedCount}
+        offlineCacheSavedAt={offlineCacheSavedAt}
         user={user}
         onOpenAuth={() => setAuthOpen(true)}
         onLogout={handleLogout}
@@ -157,7 +185,7 @@ export function MatchCentre({ matchId }: { matchId: string }) {
           onKeyDown={handleTabKeyDown}
           className="mb-3 flex gap-1.5 overflow-x-auto rounded-xl border border-stadium-border bg-stadium-surface p-1 no-scrollbar"
         >
-          {TABS.map((tab) => {
+          {tabs.map((tab) => {
             const selected = activeTab === tab.id;
             return (
               <button
@@ -188,7 +216,34 @@ export function MatchCentre({ matchId }: { matchId: string }) {
           aria-labelledby={`tab-${activeTab}`}
           tabIndex={0}
         >
-          {activeTab === "commentary" && <CommentaryFeed balls={balls} loading={loading} />}
+          {activeTab === "commentary" && (
+            <div className="space-y-3">
+              {latestSummary && (
+                <section
+                  aria-label="Latest innings summary"
+                  className="rounded-xl border border-stadium-accent/35 bg-stadium-accent/10 p-3"
+                >
+                  <div className="flex items-center justify-between gap-2 text-xs font-bold text-orange-200">
+                    <span className="flex items-center gap-1.5">
+                      <Sparkles className="h-3.5 w-3.5 text-stadium-accent" />
+                      Last Innings Highlights · {latestSummary.battingTeam} ({latestSummary.runs}/
+                      {latestSummary.wickets})
+                    </span>
+                    <span className="text-[10px] uppercase tracking-wide text-orange-300/80">
+                      C{latestSummary.cycleId} Inn {latestSummary.innings}
+                    </span>
+                  </div>
+                  <ul className="mt-2 list-disc space-y-1 pl-4 text-xs leading-snug text-slate-100">
+                    {latestSummary.highlights.map((line, i) => (
+                      <li key={i}>{line}</li>
+                    ))}
+                  </ul>
+                </section>
+              )}
+              <CommentaryFeed balls={balls} loading={loading} />
+            </div>
+          )}
+
           {activeTab === "predict" && (
             <PredictionPanel
               matchId={matchId}
@@ -203,6 +258,7 @@ export function MatchCentre({ matchId }: { matchId: string }) {
               }}
             />
           )}
+
           {activeTab === "leaderboard" && (
             <LeaderboardPanel
               entries={leaderboard}
@@ -210,6 +266,7 @@ export function MatchCentre({ matchId }: { matchId: string }) {
               loading={loading}
             />
           )}
+
           {activeTab === "chat" && (
             <ChatPanel
               matchId={matchId}
@@ -220,7 +277,19 @@ export function MatchCentre({ matchId }: { matchId: string }) {
               onMessageSent={appendChatMessage}
             />
           )}
+
           {activeTab === "ask" && <AskMatchPanel matchId={matchId} token={token} />}
+
+          {activeTab === "admin" && user?.role === "admin" && token && (
+            <AdminPanel
+              matchId={matchId}
+              match={match}
+              token={token}
+              onSimulated={() => {
+                void refreshLeaderboard();
+              }}
+            />
+          )}
         </div>
       </main>
 

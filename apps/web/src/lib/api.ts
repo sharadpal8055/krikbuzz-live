@@ -21,7 +21,11 @@ export class ApiError extends Error {
   retryAfterSec?: number;
   reason?: string;
 
-  constructor(status: number, message: string, extra?: { retryAfterSec?: number; reason?: string }) {
+  constructor(
+    status: number,
+    message: string,
+    extra?: { retryAfterSec?: number; reason?: string }
+  ) {
     super(message);
     this.status = status;
     this.retryAfterSec = extra?.retryAfterSec;
@@ -61,7 +65,8 @@ async function request<T>(
       (typeof data.error === "string" && data.error) ||
       `Request failed (${res.status})`;
     throw new ApiError(res.status, message, {
-      retryAfterSec: typeof data.retryAfterSec === "number" ? data.retryAfterSec : undefined,
+      retryAfterSec:
+        typeof data.retryAfterSec === "number" ? data.retryAfterSec : undefined,
       reason: typeof data.reason === "string" ? data.reason : undefined,
     });
   }
@@ -86,7 +91,9 @@ export const api = {
     return request<{ user: AuthUser }>("/api/auth/me", { token });
   },
   getMatch(matchId: string) {
-    return request<{ match: MatchState }>(`/api/matches/${encodeURIComponent(matchId)}`);
+    return request<{ match: MatchState }>(
+      `/api/matches/${encodeURIComponent(matchId)}`
+    );
   },
   getBalls(matchId: string, since = 0) {
     return request<{ balls: BallEvent[] }>(
@@ -126,9 +133,51 @@ export const api = {
     );
   },
   askMatch(matchId: string, question: string, token?: string | null) {
-    return request<{ answer: string; grounded?: boolean; sources?: string[] }>(
-      `/api/matches/${encodeURIComponent(matchId)}/ask`,
-      { method: "POST", token, body: JSON.stringify({ question }) }
+    return request<{
+      answer: string;
+      grounded?: boolean;
+      refused?: boolean;
+      source?: string;
+      checkedNumbers?: string[];
+      sources?: string[];
+    }>(`/api/matches/${encodeURIComponent(matchId)}/ask`, {
+      method: "POST",
+      token,
+      body: JSON.stringify({ question }),
+    });
+  },
+  simulateBall(
+    matchId: string,
+    token: string,
+    payload: {
+      runsOffBat?: number;
+      extraType?: "WD" | "NB" | null;
+      extraRuns?: number;
+      isWicket?: boolean;
+      wicketType?: "BOWLED" | "CAUGHT" | "LBW" | "RUN_OUT" | "STUMPED";
+      count?: number;
+    }
+  ) {
+    return request<{ ball: BallEvent; balls: BallEvent[]; match: MatchState }>(
+      `/api/matches/${encodeURIComponent(matchId)}/simulate`,
+      { method: "POST", token, body: JSON.stringify(payload) }
     );
+  },
+  getPushPublicKey() {
+    return request<{ enabled: boolean; publicKey: string | null }>(
+      "/api/push/public-key"
+    );
+  },
+  subscribePush(matchId: string, subscription: PushSubscriptionJSON) {
+    return request<{ ok: boolean }>("/api/push/subscribe", {
+      method: "POST",
+      body: JSON.stringify({ matchId, subscription }),
+    });
+  },
+  unsubscribePush(endpoint: string) {
+    return request<{ ok: boolean }>("/api/push/unsubscribe", {
+      method: "POST",
+      body: JSON.stringify({ endpoint }),
+    });
   },
 };

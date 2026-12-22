@@ -3,22 +3,28 @@
 import { Radio, WifiOff, RefreshCw, LogOut, UserCircle2 } from "lucide-react";
 import type { AuthUser, MatchState } from "@/lib/types";
 import type { ConnectionStatus } from "@/lib/useMatchSocket";
+import { formatShortTime } from "@/lib/utils";
 import { Badge } from "./ui/badge";
 import { Button } from "./ui/button";
+import { WicketAlertButton } from "./WicketAlertButton";
 
 interface ScoreboardHeaderProps {
+  matchId: string;
   match: MatchState | null;
   status: ConnectionStatus;
   replayedCount: number;
+  offlineCacheSavedAt: string | null;
   user: AuthUser | null;
   onOpenAuth: () => void;
   onLogout: () => void;
 }
 
 export function ScoreboardHeader({
+  matchId,
   match,
   status,
   replayedCount,
+  offlineCacheSavedAt,
   user,
   onOpenAuth,
   onLogout,
@@ -76,30 +82,44 @@ export function ScoreboardHeader({
             </div>
           </div>
 
-          {user ? (
-            <div className="flex shrink-0 items-center gap-1.5">
-              <span className="hidden max-w-[110px] truncate text-xs font-medium text-slate-200 sm:inline">
-                {user.name}
-              </span>
-              <Badge variant={user.role === "admin" ? "accent" : "default"}>
-                {user.role.toUpperCase()}
-              </Badge>
-              <Button
-                variant="ghost"
-                size="icon"
-                onClick={onLogout}
-                aria-label={`Log out ${user.name}`}
-              >
-                <LogOut className="h-4 w-4" />
+          <div className="flex shrink-0 items-center gap-1.5">
+            <WicketAlertButton matchId={matchId} />
+            {user ? (
+              <>
+                <span className="hidden max-w-[110px] truncate text-xs font-medium text-slate-200 sm:inline">
+                  {user.name}
+                </span>
+                <Badge variant={user.role === "admin" ? "accent" : "default"}>
+                  {user.role.toUpperCase()}
+                </Badge>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  onClick={onLogout}
+                  aria-label={`Log out ${user.name}`}
+                >
+                  <LogOut className="h-4 w-4" />
+                </Button>
+              </>
+            ) : (
+              <Button variant="primary" size="sm" onClick={onOpenAuth}>
+                <UserCircle2 className="h-3.5 w-3.5" />
+                Sign In
               </Button>
-            </div>
-          ) : (
-            <Button variant="primary" size="sm" onClick={onOpenAuth}>
-              <UserCircle2 className="h-3.5 w-3.5" />
-              Sign In
-            </Button>
-          )}
+            )}
+          </div>
         </div>
+
+        {status === "offline" && (
+          <p
+            role="status"
+            aria-live="polite"
+            className="mt-2 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-1.5 text-[11px] font-medium text-amber-200"
+          >
+            Offline mode — showing cached scoreboard &amp; last 30 balls
+            {offlineCacheSavedAt ? ` (saved ${formatShortTime(offlineCacheSavedAt)})` : ""}. Missed balls will replay automatically when you reconnect.
+          </p>
+        )}
 
         {match ? (
           <div className="mt-2.5 rounded-xl border border-stadium-border bg-stadium-bg/90 px-3 py-2.5">
