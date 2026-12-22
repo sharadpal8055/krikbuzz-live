@@ -3,6 +3,7 @@ import cors from "cors";
 import helmet from "helmet";
 import { env } from "./config/env";
 import { healthRouter } from "./routes/health";
+import { authRouter } from "./routes/auth";
 import { errorHandler } from "./middleware/errorHandler";
 
 export function createApp() {
@@ -25,6 +26,7 @@ export function createApp() {
   app.use(express.json({ limit: "64kb" }));
 
   app.use("/api/health", healthRouter);
+  app.use("/api/auth", authRouter);
 
   app.use((_req, res) => {
     res.status(404).json({ error: "Route not found" });
