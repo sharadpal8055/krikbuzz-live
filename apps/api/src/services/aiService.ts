@@ -18,18 +18,29 @@ export const REFUSAL_MESSAGE =
 
 const CANNOT_ANSWER_TOKEN = "CANNOT_ANSWER";
 
+const modelCooldownUntil = new Map<string, number>();
+const lastCommentaryLlmAt = new Map<string, number>();
+
 interface GeminiConfig {
   apiKey: string;
   models: string[];
   timeoutMs: number;
 }
 
+interface GeminiErrorPayload {
+  error?: {
+    status?: string;
+    message?: string;
+    details?: Array<{ retryDelay?: string }>;
+  };
+}
+
 function getGeminiConfig(): GeminiConfig {
   const apiKey = (process.env.GEMINI_API_KEY ?? "").trim();
-  const primary = (process.env.GEMINI_MODEL ?? "").trim();
+  const primary = (process.env.GEMINI_MODEL ?? "").trim().replace(/^models\//, "");
   const fallbacks = (process.env.GEMINI_FALLBACK_MODELS ?? "")
     .split(",")
-    .map((s) => s.trim())
+    .map((s) => s.trim().replace(/^models\//, ""))
     .filter(Boolean);
   const models = [...new Set([primary, ...fallbacks].filter(Boolean))];
   const parsedTimeout = Number(process.env.GEMINI_TIMEOUT_MS);
@@ -39,6 +50,15 @@ function getGeminiConfig(): GeminiConfig {
   return { apiKey, models, timeoutMs };
 }
 
+function getCommentaryMinIntervalMs(): number {
+  const raw = process.env.AI_COMMENTARY_MIN_INTERVAL_MS;
+  if (raw !== undefined && raw.trim() !== "") {
+    const parsed = Number(raw);
+    if (Number.isFinite(parsed) && parsed >= 0) return parsed;
+  }
+  return 60_000; // max 1 AI commentary call/min per match when watched
+}
+
 function hasUsableGeminiConfig(cfg: GeminiConfig): boolean {
   if (!cfg.apiKey || cfg.models.length === 0) return false;
   const lower = cfg.apiKey.toLowerCase();
@@ -46,6 +66,39 @@ function hasUsableGeminiConfig(cfg: GeminiConfig): boolean {
     return false;
   }
   return true;
+}
+
+function parseRetryDelayMs(
+  retryAfterHeader: string | null,
+  body: GeminiErrorPayload | null
+): number | null {
+  if (retryAfterHeader) {
+    const secs = Number(retryAfterHeader.trim());
+    if (Number.isFinite(secs) && secs > 0) return secs * 1000;
+  }
+  for (const detail of body?.error?.details ?? []) {
+    if (typeof detail.retryDelay === "string") {
+      const m = detail.retryDelay.match(/^(\d+(?:\.\d+)?)s$/);
+      if (m) return Number(m[1]) * 1000;
+    }
+  }
+  return null;
+}
+
+function computeCooldownMs(
+  status: number,
+  retryAfterHeader: string | null,
+  body: GeminiErrorPayload | null
+): number {
+  if (status === 404) return 60 * 60_000; // retired/missing model -> skip 1h
+  if (status === 429) {
+    const parsed = parseRetryDelayMs(retryAfterHeader, body);
+    const raw = parsed ?? 5 * 60_000;
+    return Math.min(Math.max(raw, 60_000), 15 * 60_000); // 1m..15m so recovery needs no redeploy
+  }
+  if (status === 400 || status === 401 || status === 403) return 15 * 60_000;
+  if (status >= 500) return 60_000;
+  return 60_000;
 }
 
 interface GeminiCallParams {
@@ -65,7 +118,11 @@ async function callGemini(params: GeminiCallParams): Promise<string | null> {
   const deadline = Date.now() + overallTimeout;
 
   for (const model of cfg.models) {
-    const remaining = deadline - Date.now();
+    const now = Date.now();
+    const cooldownEnd = modelCooldownUntil.get(model) ?? 0;
+    if (now < cooldownEnd) continue;
+
+    const remaining = deadline - now;
     if (remaining <= 100) break;
 
     const controller = new AbortController();
@@ -99,17 +156,38 @@ async function callGemini(params: GeminiCallParams): Promise<string | null> {
       });
 
       if (!res.ok) {
-        // 429 / 404 / 5xx -> try next configured fallback model inside remaining deadline
-        console.warn(`[ai] Gemini model '${model}' returned HTTP ${res.status}`);
+        const errBody = (await res.json().catch(() => null)) as GeminiErrorPayload | null;
+        const cooldownMs = computeCooldownMs(
+          res.status,
+          res.headers.get("retry-after"),
+          errBody
+        );
+        modelCooldownUntil.set(model, Date.now() + cooldownMs);
+
+        const rawMsg = (errBody?.error?.message ?? "").replace(/\s+/g, " ").trim();
+        const shortMsg = rawMsg ? ` (${rawMsg.slice(0, 120)})` : "";
+        console.warn(
+          `[ai] Gemini model '${model}' returned HTTP ${res.status}${shortMsg}; cooling down ${Math.round(
+            cooldownMs / 1000
+          )}s`
+        );
         continue;
       }
 
       const json = (await res.json()) as {
         candidates?: Array<{
-          content?: { parts?: Array<{ text?: string }> };
+          content?: {
+            parts?: Array<{ text?: string; thought?: boolean }>;
+          };
         }>;
       };
-      const text = json.candidates?.[0]?.content?.parts?.[0]?.text?.trim();
+      const parts = json.candidates?.[0]?.content?.parts ?? [];
+      const text = parts
+        .filter((p) => p.thought !== true && typeof p.text === "string")
+        .map((p) => p.text ?? "")
+        .join("")
+        .trim();
+
       if (text) return text;
     } catch (err) {
       const reason =
@@ -128,7 +206,7 @@ async function callGemini(params: GeminiCallParams): Promise<string | null> {
 }
 
 // ---------------------------------------------------------------------------
-// 1. Vivid Deterministic & LLM Ball Commentary (Single-Ball Payload Only)
+// 1. Vivid Deterministic & Rate-Limited LLM Ball Commentary
 // ---------------------------------------------------------------------------
 
 export function buildVividFallbackCommentary(ball: IBall): string {
@@ -187,39 +265,48 @@ async function generateCommentaryForBall(matchId: string, ball: IBall): Promise<
   // Active-watcher guard: never spend LLM tokens if nobody is watching
   if (getClientCount(matchId) === 0) return;
 
-  const singleBallPayload = {
-    label: ball.label,
-    batter: ball.batter,
-    bowler: ball.bowler,
-    runsOffBat: ball.runsOffBat,
-    extras: ball.extras,
-    totalRuns: ball.totalRuns,
-    extraType: ball.extraType,
-    isWicket: ball.isWicket,
-    wicketType: ball.wicketType,
-    score: `${ball.scoreboardSnapshot.runs}/${ball.scoreboardSnapshot.wickets}`,
-    overs: ball.scoreboardSnapshot.overs,
-    innings: ball.scoreboardSnapshot.innings,
-    target: ball.scoreboardSnapshot.target,
-  };
-
   let text = buildVividFallbackCommentary(ball);
   let source: "llm" | "fallback" = "fallback";
 
-  const llmText = await callGemini({
-    systemInstruction:
-      "You are a crisp, energetic cricket broadcaster. Write ONE short commentary line (max 22 words) describing ONLY the single ball JSON provided. Do not invent speeds, shot distances, player stats, or any numbers not present in the JSON.",
-    prompt: `BALL_DATA=${JSON.stringify(singleBallPayload)}`,
-    temperature: 0.4,
-    maxOutputTokens: 70,
-  });
+  // Quota-protection cooldown: reserve Free Tier RPD for Ask Match & live summaries
+  const now = Date.now();
+  const minIntervalMs = getCommentaryMinIntervalMs();
+  const shouldCallLlm = now - (lastCommentaryLlmAt.get(matchId) ?? 0) >= minIntervalMs;
 
-  if (llmText) {
-    const clean = llmText.replace(/^["']|["']$/g, "").replace(/\s+/g, " ").trim();
-    const check = verifyTextAgainstAllowedNumbers(clean, buildBallAllowedNumbers(ball));
-    if (clean.length > 0 && clean.length <= 220 && check.ok) {
-      text = clean;
-      source = "llm";
+  if (shouldCallLlm) {
+    lastCommentaryLlmAt.set(matchId, now);
+
+    const singleBallPayload = {
+      label: ball.label,
+      batter: ball.batter,
+      bowler: ball.bowler,
+      runsOffBat: ball.runsOffBat,
+      extras: ball.extras,
+      totalRuns: ball.totalRuns,
+      extraType: ball.extraType,
+      isWicket: ball.isWicket,
+      wicketType: ball.wicketType,
+      score: `${ball.scoreboardSnapshot.runs}/${ball.scoreboardSnapshot.wickets}`,
+      overs: ball.scoreboardSnapshot.overs,
+      innings: ball.scoreboardSnapshot.innings,
+      target: ball.scoreboardSnapshot.target,
+    };
+
+    const llmText = await callGemini({
+      systemInstruction:
+        "You are a crisp, energetic cricket broadcaster. Write ONE short commentary line (max 22 words) describing ONLY the single ball JSON provided. Do not invent speeds, shot distances, player stats, or any numbers not present in the JSON.",
+      prompt: `BALL_DATA=${JSON.stringify(singleBallPayload)}`,
+      temperature: 0.4,
+      maxOutputTokens: 70,
+    });
+
+    if (llmText) {
+      const clean = llmText.replace(/^["']|["']$/g, "").replace(/\s+/g, " ").trim();
+      const check = verifyTextAgainstAllowedNumbers(clean, buildBallAllowedNumbers(ball));
+      if (clean.length > 0 && clean.length <= 220 && check.ok) {
+        text = clean;
+        source = "llm";
+      }
     }
   }
 
@@ -397,6 +484,21 @@ export function answerFromMatchData(
     return { answer: base, refused: false };
   }
 
+  if (
+    /\b(perform|performing|performance|doing|going|summary|overview|so far|happening|update)\b/.test(
+      q
+    )
+  ) {
+    let msg = `${data.battingTeam} are ${data.score.runs}/${data.score.wickets} in ${data.score.overs} overs (CRR ${data.score.runRate}).`;
+    if (data.score.target !== null && data.score.runsNeeded !== null) {
+      msg += ` Target is ${data.score.target} (need ${data.score.runsNeeded} off ${data.score.ballsRemaining} balls).`;
+    }
+    if (data.topScorer) {
+      msg += ` Top scorer: ${data.topScorer.name} with ${data.topScorer.runs} off ${data.topScorer.balls} balls.`;
+    }
+    return { answer: msg, refused: false };
+  }
+
   if (/\b(who won|result)\b/.test(q) && data.resultText) {
     return { answer: `Previous recorded result: ${data.resultText}.`, refused: false };
   }
@@ -424,7 +526,7 @@ export async function askTheMatch(
   const llmReply = await callGemini({
     systemInstruction: [
       "You are Krikbuzz Live's strictly grounded match assistant.",
-      `Answer the user's question using ONLY the JSON in MATCH_DATA. Copy numbers verbatim without rounding or computing new statistics.`,
+      "Answer the user's question using ONLY the JSON in MATCH_DATA. Copy numbers verbatim without rounding or computing new statistics.",
       `If MATCH_DATA cannot answer the question (weather, venue, news, history, player trivia, future predictions, or anything absent from JSON), reply with exactly: ${CANNOT_ANSWER_TOKEN}`,
       "Keep answers concise (1-2 sentences).",
     ].join(" "),
@@ -507,32 +609,35 @@ async function handleInningsSummary(event: InningsEndedEvent): Promise<void> {
   let highlights = buildDeterministicHighlights(data);
   let source: "llm" | "fallback" = "fallback";
 
-  const llmJson = await callGemini({
-    systemInstruction:
-      'Summarize the finished cricket innings into EXACTLY 3 short bullet highlights using ONLY MATCH_DATA. Return strict JSON: {"highlights":["...","...","..."]}. Copy every number verbatim from MATCH_DATA.',
-    prompt: `MATCH_DATA=${JSON.stringify(data)}`,
-    temperature: 0,
-    maxOutputTokens: 220,
-    jsonMode: true,
-  });
+  // Active-watcher guard: avoid ~1,400 background summary calls/day when idle
+  if (getClientCount(event.matchId) > 0) {
+    const llmJson = await callGemini({
+      systemInstruction:
+        'Summarize the finished cricket innings into EXACTLY 3 short bullet highlights using ONLY MATCH_DATA. Return strict JSON: {"highlights":["...","...","..."]}. Copy every number verbatim from MATCH_DATA.',
+      prompt: `MATCH_DATA=${JSON.stringify(data)}`,
+      temperature: 0,
+      maxOutputTokens: 220,
+      jsonMode: true,
+    });
 
-  if (llmJson) {
-    try {
-      const parsed = JSON.parse(llmJson) as { highlights?: unknown };
-      if (
-        Array.isArray(parsed.highlights) &&
-        parsed.highlights.length === 3 &&
-        parsed.highlights.every((item) => typeof item === "string" && item.trim().length > 0)
-      ) {
-        const candidate = parsed.highlights.map((s) => s.trim());
-        const allVerified = candidate.every((line) => verifyAnswerNumbers(line, data).ok);
-        if (allVerified) {
-          highlights = candidate;
-          source = "llm";
+    if (llmJson) {
+      try {
+        const parsed = JSON.parse(llmJson) as { highlights?: unknown };
+        if (
+          Array.isArray(parsed.highlights) &&
+          parsed.highlights.length === 3 &&
+          parsed.highlights.every((item) => typeof item === "string" && item.trim().length > 0)
+        ) {
+          const candidate = parsed.highlights.map((s) => s.trim());
+          const allVerified = candidate.every((line) => verifyAnswerNumbers(line, data).ok);
+          if (allVerified) {
+            highlights = candidate;
+            source = "llm";
+          }
         }
+      } catch {
+        console.warn("[ai] Failed to parse innings summary JSON, using deterministic highlights");
       }
-    } catch {
-      console.warn("[ai] Failed to parse innings summary JSON, using deterministic highlights");
     }
   }
 
