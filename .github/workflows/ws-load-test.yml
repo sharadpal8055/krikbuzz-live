@@ -1,0 +1,44 @@
+name: Production WS Load Test
+
+on:
+  workflow_dispatch:
+    inputs:
+      clients:
+        description: "Concurrent WebSocket clients"
+        default: "50"
+        required: true
+      stagger_ms:
+        description: "Handshake stagger in ms"
+        default: "50"
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  load-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          package-manager-cache: false
+
+      - name: Install ws dependency
+        run: npm --prefix apps/api ci --omit=dev
+
+      - name: Warm Render health endpoint
+        run: |
+          for i in 1 2 3 4 5; do
+            if curl -fsS https://krikbuzz-live-ya49.onrender.com/api/health; then
+              echo ""
+              exit 0
+            fi
+            sleep 10
+          done
+          exit 1
+
+      - name: Run 50-client WSS fan-out + replay test
+        run: node scripts/load-test-ws.mjs wss://krikbuzz-live-ya49.onrender.com/ws demo "${{ github.event.inputs.clients }}" "${{ github.event.inputs.stagger_ms }}"
