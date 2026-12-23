@@ -3,13 +3,19 @@ import { env } from "./config/env";
 import { connectDB, disconnectDB } from "./config/db";
 import { seedDatabase } from "./config/seed";
 import { createApp } from "./app";
-import { initWebSocketHub, closeWebSocketHub } from "./ws/hub";
+import {
+  initWebSocketHub,
+  closeWebSocketHub,
+  broadcastLocalEvent,
+} from "./ws/hub";
 import { initPredictionScorer } from "./services/predictionScorer";
 import {
   initAiCommentaryHook,
   initInningsSummaryHook,
 } from "./services/aiService";
+import { initWicketPushHook } from "./services/pushService";
 import { startDemoSimulator, stopDemoSimulator } from "./services/simulator";
+import { initRedis } from "./config/redis";
 
 async function bootstrap() {
   await connectDB();
@@ -17,10 +23,13 @@ async function bootstrap() {
   initPredictionScorer();
   initAiCommentaryHook();
   initInningsSummaryHook();
+  initWicketPushHook();
 
   const app = createApp();
   const server = http.createServer(app);
-
+await initRedis((matchId, type, payload) => {
+    broadcastLocalEvent(matchId, type, payload);
+  });
   initWebSocketHub(server);
 
   server.listen(env.PORT, () => {

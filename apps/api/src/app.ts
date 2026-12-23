@@ -9,6 +9,8 @@ import { predictionsRouter } from "./routes/predictions";
 import { chatRouter } from "./routes/chat";
 import { askRouter, askAliasRouter } from "./routes/ask";
 import { errorHandler } from "./middleware/errorHandler";
+import { INSTANCE_ID } from "./config/redis";
+import { pushRouter } from "./routes/push";
 
 export function createApp() {
   const app = express();
@@ -27,6 +29,21 @@ export function createApp() {
     })
   );
   app.use(express.json({ limit: "64kb" }));
+  app.use((_req, res, next) => {
+    res.setHeader("X-Instance-Id", INSTANCE_ID);
+    next();
+  });
+
+  app.get("/", (_req, res) => {
+    res.json({
+      service: "krikbuzz-api",
+      status: "ok",
+      instanceId: INSTANCE_ID,
+      health: "/api/health",
+      matches: "/api/matches",
+      ws: "/ws",
+    });
+  });
   app.get("/", (_req, res) => {
   res.json({
     service: "krikbuzz-api",
@@ -44,6 +61,7 @@ export function createApp() {
   app.use("/api/matches", predictionsRouter);
   app.use("/api/matches", chatRouter);
   app.use("/api/matches", askRouter);
+  app.use("/api/push", pushRouter);
 
   app.use((_req, res) => {
     res.status(404).json({ error: "Route not found" });
