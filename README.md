@@ -15,7 +15,8 @@ Mobile-first, real-time cricket match centre featuring sub-second WebSocket ball
 *Every delivery lands in real time with monotonic `#seq` IDs, live strike/bowler tracking, grounded commentary, and automatic 3-bullet innings recaps.*
 
 ![Krikbuzz Live commentary feed with live scoreboard, innings highlights, and sequenced ball-by-ball updates]
-<img width="1376" height="1198" alt="image" src="https://github.com/user-attachments/assets/91600bc4-846b-4bff-9dfc-e7c7a96bb496" />
+<img width="1481" height="1198" alt="image" src="https://github.com/user-attachments/assets/7eb1ed30-1391-44e7-99e7-fb16e23d0a60" />
+
 
 
 ---
