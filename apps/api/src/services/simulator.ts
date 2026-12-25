@@ -36,7 +36,16 @@ export interface InningsEndedEvent {
   resultText: string | null;
 }
 
-export type BallCreatedHook = (matchId: string, ball: IBall) => void | Promise<void>;
+export interface BallCreatedMeta {
+  battingTeam: string;
+  bowlingTeam: string;
+}
+
+export type BallCreatedHook = (
+  matchId: string,
+  ball: IBall,
+  meta?: BallCreatedMeta
+) => void | Promise<void>;
 export type OverCompletedHook = (event: OverCompletedEvent) => void | Promise<void>;
 export type InningsEndedHook = (event: InningsEndedEvent) => void | Promise<void>;
 
@@ -221,16 +230,24 @@ async function stepSingleBall(
   };
 
   // Emit live ball FIRST (< 1s SLA); async AI and secondary hooks run afterward
-  broadcastBall(matchId, seq, {
+  // broadcastBall(matchId, seq, {
+  //   ...persistedBall,
+  //   inningsEnded: result.inningsEnded,
+  //   matchEnded: result.matchEnded,
+  //   resultText: result.resultText,
+  //   striker: result.nextState.striker,
+  //   nonStriker: result.nextState.nonStriker,
+  //   bowler: result.nextState.bowler,
+  // });
+broadcastBall(matchId, seq, {
     ...persistedBall,
     inningsEnded: result.inningsEnded,
     matchEnded: result.matchEnded,
     resultText: result.resultText,
     striker: result.nextState.striker,
     nonStriker: result.nextState.nonStriker,
-    bowler: result.nextState.bowler,
+    nextBowler: result.nextState.bowler,
   });
-
   // Persist next match state without touching nextSeq
   let updatedMatch: IMatch | null;
 
@@ -310,12 +327,17 @@ async function stepSingleBall(
   }
 
   // Fire async hooks after ball emission (non-blocking)
+// Fire async hooks after ball emission (non-blocking)
+// Fire async hooks after ball emission (non-blocking)
+  const ballMeta: BallCreatedMeta = {
+    battingTeam: prevMatch.battingTeam,
+    bowlingTeam: prevMatch.bowlingTeam,
+  };
   for (const hook of ballCreatedHooks) {
-    Promise.resolve(hook(matchId, persistedBall)).catch((err) =>
+    Promise.resolve(hook(matchId, persistedBall, ballMeta)).catch((err) =>
       console.error("[hook:ballCreated]", err)
     );
   }
-
   if (
     result.overCompleted &&
     result.completedOverNumber !== null &&

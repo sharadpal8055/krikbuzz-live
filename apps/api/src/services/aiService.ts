@@ -3,6 +3,7 @@ import { getClientCount, broadcastEvent } from "../ws/hub";
 import {
   registerBallCreatedHook,
   registerInningsEndedHook,
+  type BallCreatedMeta,
   type InningsEndedEvent,
 } from "./simulator";
 import {
@@ -261,7 +262,11 @@ function buildBallAllowedNumbers(ball: IBall): Set<string> {
   return allowed;
 }
 
-async function generateCommentaryForBall(matchId: string, ball: IBall): Promise<void> {
+async function generateCommentaryForBall(
+  matchId: string,
+  ball: IBall,
+  meta?: BallCreatedMeta
+): Promise<void> {
   // Active-watcher guard: never spend LLM tokens if nobody is watching
   if (getClientCount(matchId) === 0) return;
 
@@ -277,6 +282,8 @@ async function generateCommentaryForBall(matchId: string, ball: IBall): Promise<
     lastCommentaryLlmAt.set(matchId, now);
 
     const singleBallPayload = {
+      ...(meta?.battingTeam ? { battingTeam: meta.battingTeam } : {}),
+      ...(meta?.bowlingTeam ? { bowlingTeam: meta.bowlingTeam } : {}),
       label: ball.label,
       batter: ball.batter,
       bowler: ball.bowler,
@@ -294,7 +301,7 @@ async function generateCommentaryForBall(matchId: string, ball: IBall): Promise<
 
     const llmText = await callGemini({
       systemInstruction:
-        "You are a crisp, energetic cricket broadcaster. Write ONE short commentary line (max 22 words) describing ONLY the single ball JSON provided. Do not invent speeds, shot distances, player stats, or any numbers not present in the JSON.",
+        "You are a crisp, energetic cricket broadcaster. Write ONE short commentary line (max 22 words) describing ONLY the single ball JSON provided. Use only the team names from BALL_DATA; never mention national teams or IPL franchises. Do not invent speeds, shot distances, player stats, or any numbers not present in the JSON.",
       prompt: `BALL_DATA=${JSON.stringify(singleBallPayload)}`,
       temperature: 0.4,
       maxOutputTokens: 70,
@@ -303,9 +310,15 @@ async function generateCommentaryForBall(matchId: string, ball: IBall): Promise<
     if (llmText) {
       const clean = llmText.replace(/^["']|["']$/g, "").replace(/\s+/g, " ").trim();
       const check = verifyTextAgainstAllowedNumbers(clean, buildBallAllowedNumbers(ball));
-      if (clean.length > 0 && clean.length <= 220 && check.ok) {
+      const leakedRealTeam =
+        /\b(india|pakistan|australia|england|mumbai indians|royal challengers|rcb|csk|mi)\b/i.test(
+          clean
+        );
+      if (clean.length > 0 && clean.length <= 220 && check.ok && !leakedRealTeam) {
         text = clean;
         source = "llm";
+      } else if (leakedRealTeam) {
+        console.warn(`[ai] Blocked commentary mentioning external team: "${clean}"`);
       }
     }
   }
@@ -327,8 +340,8 @@ let commentaryHookRegistered = false;
 export function initAiCommentaryHook(): void {
   if (commentaryHookRegistered) return;
   commentaryHookRegistered = true;
-  registerBallCreatedHook((matchId, ball) => {
-    void generateCommentaryForBall(matchId, ball);
+registerBallCreatedHook((matchId, ball, meta) => {
+    void generateCommentaryForBall(matchId, ball, meta);
   });
   console.log("[ai] Non-blocking ball commentary hook registered");
 }
