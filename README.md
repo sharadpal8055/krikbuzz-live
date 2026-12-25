@@ -25,51 +25,85 @@ Express + ws API (apps/api, Render / Docker)
   ├─ rateLimit.ts         Sliding-window limiter (5 chat / 10s -> 429; 15 asks / 60s -> 429)
   ├─ moderation.ts        English/Hinglish/leetspeak blocklist + LLM classifier -> 422
   ├─ statsEngine.ts       Deterministic MATCH_DATA snapshot + regex numeric verifier
-  ├─ aiService.ts         Gemini REST client (AbortController timeout, watcher guard, fallbacks)
+  ├─ aiService.ts         Gemini REST client (AbortController, watcher guard, cooldowns, fallbacks)
   └─ pushService.ts       web-push VAPID wicket alerts (auto-cleans 404/410 endpoints)
             │
 MongoDB Atlas (krikbuzz) / Local mongo:8.0 in Docker Compose
 ```
 
+## Required API Contract
+
+| Method & Path | Auth | Behavior / Key Responses |
+| :--- | :--- | :--- |
+| `GET /api/health` | Public | `{ "status": "ok" }` with `X-Instance-Id` response header |
+| `POST /api/auth/signup` | Public | `{ email, password, name }` → `{ token, user }` (`role: "fan"`) |
+| `POST /api/auth/login` | Public | `{ email, password }` → `{ token, user }` (Bearer JWT) |
+| `GET /api/matches` | Public | Lists matches including always-live `demo` match |
+| `GET /api/matches/:id/balls?since=<seq>` | Public | `{ balls: [...] }` strictly ordered by `seq > since` (latest 1,000 retained) |
+| `WS /ws?matchId=<id>&since=<seq>` | Public | Streams JSON frames with `"type": "ball"` and increasing integer `"seq"`, plus `replay_complete` |
+| `POST /api/matches/:id/predictions` | Bearer | `{ innings, over, bucket }` (`0-5`, `6-10`, `11+`); `409` on duplicate or started over |
+| `GET /api/matches/:id/leaderboard` | Public | Ranked fan scores (`10` exact / `3` adjacent / `0` otherwise) |
+| `POST /api/matches/:id/chat` | Bearer | `{ text }`; `422` moderated abuse, `429` over `5 messages / 10s` |
+| `POST /api/matches/:id/ask` | Public | `{ question }` → `{ answer, grounded, refused, source, checkedNumbers }` (also aliased at `POST /api/ask`) |
+| `POST /api/matches/:id/simulate` | Admin | Admin-only delivery injection (`401` missing token, `403` fan, `200` admin) |
+
 ## Feature Matrix
 
 | ID | Feature | Status | Implementation & Verification |
 | :--- | :--- | :--- | :--- |
-| **M1** | Always-live ball-by-ball match feed | Done | Atomic `$inc nextSeq` loop (`simulator.ts`) cycling T5 matches every 2.5s |
-| **M2** | Real-time WebSocket streaming & zero-gap replay | Done | Race-free `?since=<seq>` replay buffer (`ws/hub.ts`) + `localStorage` cursor + 50-client load test |
-| **M3** | Role-based auth & admin match control | Done | Bcrypt + JWT Bearer (`401` missing, `403` fan, `200` admin on `/simulate`) + role-gated Admin tab |
-| **M4** | Over-run predictions & live leaderboard | Done | Unique DB index (`409` duplicate / started over) + atomic `findOneAndUpdate` scoring (`10 / 3 / 0`) |
-| **M5** | Moderated, rate-limited fan chat | Done | Sliding window (`5 / 10s -> 429`), English/Hinglish blocklist + LLM check (`422`), WS broadcast |
-| **M6** | Grounded AI "Ask the match" & commentary | Done | Non-blocking single-ball commentary + `temperature: 0` Q&A verified against `MATCH_DATA` + safe refusal |
-| **M7** | Mobile-first accessible UI (`390×844`) | Done | Next.js App Router, Tailwind stadium-dark theme, keyboard tab navigation, skeletons, empty/error states |
-| **G1** | Horizontal scaling via Redis Pub/Sub | Done | Optional `ioredis` backplane (`config/redis.ts`) verified via `docker-compose.yml` (`api-1` + `api-2` + Redis + Nginx). Render prod leaves `REDIS_URL` blank to stay within Upstash's 500K/mo free tier. |
-| **G2** | Automatic innings summary highlights | Done | Triggers on `inningsEnded`, emits 3 numerically verified highlights via `innings_summary` WS event |
+| **M1** | Auth and roles | Done | Bcrypt + JWT Bearer (`401` missing, `403` fan, `200` admin on `/simulate`) + role-gated Admin tab |
+| **M2** | Live feed & data model | Done | Atomic `$inc nextSeq` loop (`simulator.ts`) cycling T5 matches every 2.5s; legal-ball overs, CRR, capped at 1,000 balls |
+| **M3** | Realtime WS fan-out & replay | Done | Race-free `?since=<seq>` replay buffer (`ws/hub.ts`) + `localStorage` cursor; **50/50** prod load test (`p99=15ms`, zero gaps) |
+| **M4** | Predictions & leaderboard | Done | Unique DB index (`409` duplicate / started over) + atomic `findOneAndUpdate` scoring (`10 / 3 / 0`) |
+| **M5** | Fan chat (rate limit + mod) | Done | Sliding window (`5 / 10s -> 429`), English/Hinglish/leetspeak blocklist + LLM check (`422`), WS broadcast |
+| **M6** | Grounded AI commentary & Q&A | Done | Async single-ball commentary (quota-throttled LLM + vivid grounded templates) & `temperature: 0` Q&A verified against `MATCH_DATA` + refusal |
+| **M7** | Product quality & mobile UX | Done | Next.js App Router, Tailwind stadium-dark theme, responsive layout, keyboard tab nav, loading/empty/error states |
+| **G1** | Horizontal scaling (Redis Pub/Sub) | Ready / Config | Optional `ioredis` backplane (`config/redis.ts`) with `docker-compose.yml` (`api-1` + `api-2` + Redis + Nginx). Render prod leaves `REDIS_URL` blank to stay within Upstash's 500K/mo free tier. |
+| **G2** | Automatic innings summary | Done | Triggers on `inningsEnded`, emits 3 numerically verified highlights via `innings_summary` WS event |
 | **Bonus 1** | Voice "Ask the match" | Done | Web Speech API mic toggle with fallback notice on unsupported browsers |
 | **Bonus 2** | PWA Offline Scorecard | Done | `manifest.json` + network-first `sw.js` shell cache + latest scoreboard & last 30 balls in `localStorage` |
-| **Bonus 3** | Wicket Web Push Notifications | Done | `web-push` + VAPID (`POST /api/push/subscribe`) triggered on `ball.isWicket === true` |
+| **Bonus 3** | Wicket Web Push Notifications | Done | `web-push` + VAPID (`GET /api/push/public-key` enabled in prod, `POST /api/push/subscribe`) triggered on `ball.isWicket === true` |
 | **Bonus 4** | Admin Control Panel UI | Done | Live runs, extras, wicket dropdown, and 6-ball burst controls for `admin` sessions |
+
+## Verified Results
+
+- **Automated tests (`apps/api`, Vitest + Supertest):** `25/25` passed (`cricketEngine.test.ts` 7, `grounding.test.ts` 9, `contract.test.ts` 9).
+- **Production 50-client WSS load test (`wss://krikbuzz-live-ya49.onrender.com/ws`, `stagger=50ms`, IPv4):**
+  - Phase 1: **50/50** connected
+  - Phase 2: delivery spread `p50=10ms`, `p95=15ms`, **`p99=15ms`**, `max=15ms` (well under 1,000 ms); emit-to-receive `p50=157ms`, `p99=166ms`
+  - Phase 3: **10** clients disconnected for 10s reconnected and caught up through `seq 18141` with no gaps or duplicates
+  - Cloud runner: GitHub Actions **Production WS Load Test `#1`** (`ubuntu-latest`, `main`) passed in `1m 9s`
+- **Localhost burst load test (`ws://localhost:5000/ws`, 50 clients):** Phase 1 & 2 spread `p50=1ms`, `p95=3ms`, `p99=3ms`, `max=3ms`.
+- **Live continuous feed check:** `GET /api/matches/demo/balls?since=0` returned `1000` deliveries (`seq 16985..17984`), strictly increasing.
+- **Grounded AI production checks (`gemini-3.1-flash-lite`):**
+  - In-scope question → `HTTP 200` (`0.886s`), `source: "llm"`, `grounded: true`, `refused: false`, `checkedNumbers: ["37","0","2.5","13.06"]`.
+  - Out-of-scope weather question → `source: "llm"`, `grounded: true`, `refused: true`.
 
 ## Local Setup
 
-### Option A — Native Development (Windows PowerShell)
+### Option A — Native Development
 
 ```powershell
-# 1) Backend API + WebSocket Hub
+# 1) Configure environment at repo root (PowerShell)
+Copy-Item .env.example .env
+# (macOS/Linux: cp .env.example .env) — fill in MONGO_URI, JWT_SECRET, demo passwords, and optional GEMINI_API_KEY
+
+# 2) Backend API + WebSocket Hub
 cd apps/api
 npm install
-# Configure root .env using the table below
 npm run dev
 
-# 2) Frontend (separate terminal)
+# 3) Frontend (separate terminal)
 cd apps/web
-copy .env.local.example .env.local
+Copy-Item .env.local.example .env.local
+# (macOS/Linux: cp .env.local.example .env.local)
 npm install
 npm run dev
 ```
 
 Open `http://localhost:3000`.
 
-### Option B — Multi-Replica Docker Stack (Redis Pub/Sub + Nginx Proof)
+### Option B — Multi-Replica Docker Stack (Redis Pub/Sub + Nginx)
 
 ```powershell
 docker compose up --build
@@ -80,7 +114,7 @@ Services exposed locally:
 - **API Replica 1 (leader simulator):** `http://localhost:5001` (`INSTANCE_ID=api-1`)
 - **API Replica 2 (Redis subscriber):** `http://localhost:5002` (`INSTANCE_ID=api-2`)
 
-Verify cross-instance fan-out: connect one WS client to `ws://localhost:5001/ws?matchId=demo` and another to `ws://localhost:5002/ws?matchId=demo` — both receive identical monotonic `seq` frames generated by `api-1` and relayed over Redis Pub/Sub. Confirm load balancing with `curl.exe -i http://localhost:8080/api/health` and inspect the `X-Instance-Id` header.
+To verify cross-instance fan-out: connect one WS client to `ws://localhost:5001/ws?matchId=demo` and another to `ws://localhost:5002/ws?matchId=demo` — both receive identical monotonic `seq` frames generated by `api-1` and relayed over Redis Pub/Sub. Check load balancing with `curl -i http://localhost:8080/api/health` and inspect the `X-Instance-Id` header.
 
 ## Environment Variables (`.env.example`)
 
@@ -99,19 +133,22 @@ Verify cross-instance fan-out: connect one WS client to `ws://localhost:5001/ws?
 | `SIMULATOR_ENABLED` | API / Render | `true` (`false` on replica nodes) | No | Runs always-live T5 simulation loop |
 | `SIMULATOR_INTERVAL_MS` | API / Render | `2500` | No | Delay between simulated deliveries |
 | `GEMINI_API_KEY` | API / Render | AI Studio API key | No | Enables live Gemini commentary, Ask Q&A, summaries & LLM mod |
-| `GEMINI_MODEL` | API / Render | `gemini-3.5-flash-lite` | No | Primary text model ID (no `models/` prefix) |
-| `GEMINI_FALLBACK_MODELS` | API / Render | `gemini-2.5-flash-lite,gemini-3.5-flash` | No | Comma-separated backup model IDs |
+| `GEMINI_MODEL` | API / Render | `gemini-3.1-flash-lite` | No | Primary text model ID (no `models/` prefix) |
+| `GEMINI_FALLBACK_MODELS` | API / Render | `gemini-3-flash-preview,gemini-3.5-flash-lite` | No | Comma-separated backup text model IDs |
 | `GEMINI_TIMEOUT_MS` | API / Render | `3000` (`5000` in prod) | No | Overall `AbortController` deadline per AI call |
+| `AI_COMMENTARY_MIN_INTERVAL_MS` | API / Render | `60000` | No | Min interval between live LLM commentary calls per match |
 | `VAPID_PUBLIC_KEY` / `VAPID_PRIVATE_KEY` | API / Render | From `npx web-push generate-vapid-keys` | No | Enables opt-in wicket Web Push alerts |
-| `VAPID_SUBJECT` | API / Render | `mailto:you@example.com` | No | VAPID contact URI |
+| `VAPID_SUBJECT` | API / Render | `mailto:admin@krikbuzz.demo` | No | VAPID contact URI |
 | `NEXT_PUBLIC_API_URL` | Web / Vercel | `https://krikbuzz-live-ya49.onrender.com` | Yes | REST API base URL (no trailing slash) |
 | `NEXT_PUBLIC_WS_URL` | Web / Vercel | `wss://krikbuzz-live-ya49.onrender.com/ws` | Yes | WebSocket endpoint URL |
 
 ## Seeded Test Accounts
 
 Credentials are seeded and hash-synced from environment variables on boot (`apps/api/src/config/seed.ts`) — never hardcoded in source:
-- **Demo Fan (`role: "fan"`):** `DEMO_FAN_EMAIL` (`fan@krikbuzz.demo`) — password provided in local `.env` / judge submission notes. Can predict, chat, ask, and receives `403` on `/simulate`. You can also sign up any fresh fan account directly via the UI modal.
-- **Match Admin (`role: "admin"`):** `ADMIN_EMAIL` (`admin@krikbuzz.demo`) — password provided in local `.env` / judge submission notes. Unlocks the **Admin** tab to inject runs, extras, wickets, and 6-ball bursts.
+- **Demo Fan (`role: "fan"`):** `fan@krikbuzz.demo` / `REPLACE_WITH_ROTATED_DEMO_FAN_PASSWORD` — can predict, chat, ask, and receives `403` on `/simulate`. You can also sign up any fresh fan account directly via the UI modal.
+- **Match Admin (`role: "admin"`):** `admin@krikbuzz.demo` / `REPLACE_WITH_ROTATED_DEMO_ADMIN_PASSWORD` — unlocks the **Admin** tab to inject runs, extras, wickets, and 6-ball bursts.
+
+*(Note: Demo passwords are dedicated throwaway values for judging and will be rotated after evaluation. Free-tier Render sleeps after ~15 minutes idle, so an external 5-minute ping on `GET /api/health` is used to keep the live link warm.)*
 
 ## Testing & Verification
 
@@ -120,10 +157,11 @@ Credentials are seeded and hash-synced from environment variables on boot (`apps
 cd apps/api
 npm test
 
-# 2) 50-client live WebSocket fan-out + 10s disconnect/replay test (production)
-cd C:\Hackathon\krikbuzz-live
-node scripts/load-test-ws.mjs wss://[krikbuzz-live-ya49.onrender.com/ws](https://krikbuzz-live-ya49.onrender.com/ws) demo 50
+# 2) 50-client live WebSocket fan-out + 10s disconnect/replay test (from repo root)
+node scripts/load-test-ws.mjs wss://[krikbuzz-live-ya49.onrender.com/ws](https://krikbuzz-live-ya49.onrender.com/ws) demo 50 50
 ```
+
+You can also trigger the same 50-client production load test manually from **GitHub → Actions → Production WS Load Test**.
 
 ## Transparent AI Usage Log
 
@@ -131,12 +169,13 @@ node scripts/load-test-ws.mjs wss://[krikbuzz-live-ya49.onrender.com/ws](https:/
 | Area | Tool / Role | Human Review & Verification |
 | :--- | :--- | :--- |
 | Architecture & day-by-day plan | Gemini chat collaborator | Scoped stack to Render Free + Vercel Hobby + MongoDB Atlas; verified Render `devDependencies` and `tsconfig.json` build flags |
-| Backend scaffolding (`simulators`, `hub`, `statsEngine`, `aiService`, `redis`) | Gemini-generated TypeScript drafts | Reviewed atomic `$inc` / `findOneAndUpdate` guards, debugged Atlas `family: 4` timeouts, fixed hook return type mismatch |
-| Frontend components & styling (`apps/web`) | Gemini-generated Next.js/Tailwind components | Verified `390×844` mobile layout, fixed `useRef` generic paste typo, aligned Day 5 props across `useMatchSocket` & `ScoreboardHeader` |
-| Tests & docs (`grounding.test.ts`, `contract.test.ts`, `README`, `ARCHITECTURE`) | Gemini-drafted test & doc templates | Converted `grounding.test.ts` to Vitest, validated live endpoints and production Render logs, updated live URLs  |
+| Backend scaffolding (`simulator.ts`, `ws/hub.ts`, `statsEngine.ts`, `aiService.ts`, `redis.ts`) | Gemini-generated TypeScript drafts | Reviewed atomic `$inc` / `findOneAndUpdate` guards, fixed `x.6` over-end `bowler` vs `nextBowler` overwrite, added `429`/`404` model cooldowns, watcher guards on innings summaries, and team-name leak guard in commentary |
+| Frontend components & styling (`apps/web`) | Gemini-generated Next.js/Tailwind components | Verified responsive layout, fixed `useRef` generic paste typo, aligned Day 5 props across `useMatchSocket` & `ScoreboardHeader` |
+| Tests, CI & docs (`grounding.test.ts`, `contract.test.ts`, `load-test-ws.mjs`, `README`, `ARCHITECTURE`) | Gemini-drafted test & doc templates | Converted `grounding.test.ts` to Vitest, added IPv4 lookup + `unexpected-response` diagnostics + GitHub Actions runner, validated live endpoints and secret scans |
 
 ### B. Runtime AI Inside Krikbuzz Live
-- **Commentary:** Asynchronous single-ball Gemini REST calls (`AbortController` bounded, watcher guard skips calls when `clients === 0`), number-checked against ball payload, with vivid template fallback.
-- **Ask the Match:** `temperature: 0` against MongoDB-derived `MATCH_DATA` JSON; regex verifier rejects any invented digits/decimals (explicitly excluding internal `seq`/`cycleId`); out-of-scope questions return a safe refusal.
-- **Moderation:** Local English/Hinglish/leetspeak blocklist first, LLM classifier second (`HTTP 422` when blocked).
-- **Innings Summary (G2):** 3 bullet highlights generated on `inningsEnded`, numerically verified before persisting to `summaryHistory`.
+- **Commentary (M6a):** Asynchronous single-ball Gemini REST calls (`AbortController` bounded, watcher guard skips calls when `clients === 0`). To preserve free-tier daily quota for interactive Q&A and live summaries, live LLM commentary is capped at `1 call/min` per active match (`AI_COMMENTARY_MIN_INTERVAL_MS=60000`) while intermediate deliveries use vivid ball-data-grounded templates. Outputs are checked against the ball's allowed numbers and guarded against external real-world team names (`"India"`, IPL franchises).
+- **Ask the Match (M6b):** `temperature: 0` against MongoDB-derived `MATCH_DATA` JSON; regex verifier rejects any invented digits/decimals (explicitly excluding internal `seq`/`cycleId`); out-of-scope questions return a safe refusal.
+- **Moderation (M5):** Local English/Hinglish/leetspeak blocklist first, LLM classifier second (`HTTP 422` when blocked).
+- **Innings Summary (G2):** 3 bullet highlights generated on `inningsEnded` (watcher-guarded on idle cycles), numerically verified before persisting to `summaryHistory`.
+- **Quota Resilience:** Per-model cooldown circuit breaker skips `404` models for 1h and `429` models for 1–15m (respecting `retryDelay` / `Retry-After`) and rotates cleanly from `gemini-3.1-flash-lite` to `gemini-3-flash-preview` and `gemini-3.5-flash-lite`.
