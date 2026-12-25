@@ -14,12 +14,14 @@ import { ChatPanel } from "./ChatPanel";
 import { AskMatchPanel } from "./AskMatchPanel";
 import { AdminPanel } from "./AdminPanel";
 import { AuthModal } from "./AuthModal";
+import { ScorecardPanel } from "./ScorecardPanel";
 import { Button } from "./ui/button";
 
-type TabId = "commentary" | "predict" | "leaderboard" | "chat" | "ask" | "admin";
+type TabId = "commentary" | "scorecard" | "predict" | "leaderboard" | "chat" | "ask" | "admin";
 
 const BASE_TABS: Array<{ id: TabId; label: string }> = [
   { id: "commentary", label: "Commentary" },
+  { id: "scorecard", label: "Scorecard" },
   { id: "predict", label: "Predict" },
   { id: "leaderboard", label: "Leaderboard" },
   { id: "chat", label: "Chat" },
@@ -58,10 +60,37 @@ export function MatchCentre({ matchId }: { matchId: string }) {
     [user?.role]
   );
 
-  // Register PWA service worker once so offline app shell stays cached
+  // Keep dev assets out of the service-worker cache so hot reload cannot serve stale chunks.
   useEffect(() => {
     if (typeof window === "undefined" || !("serviceWorker" in navigator)) return;
-    navigator.serviceWorker.register("/sw.js").catch(() => {});
+    if (process.env.NODE_ENV !== "production") {
+      void (async () => {
+        const registration = await navigator.serviceWorker.getRegistration("/");
+        const workerUrl = new URL("/sw.js", window.location.origin).href;
+        const workers = [
+          registration?.active,
+          registration?.waiting,
+          registration?.installing,
+        ];
+        if (registration && workers.some((worker) => worker?.scriptURL === workerUrl)) {
+          await registration.unregister();
+        }
+
+        const cacheNames = await caches.keys();
+        await Promise.all(
+          cacheNames
+            .filter((name) => name.startsWith("krikbuzz-shell-"))
+            .map((name) => caches.delete(name))
+        );
+      })().catch((error: unknown) => {
+        console.error("Failed to remove the development service-worker cache:", error);
+      });
+      return;
+    }
+
+    navigator.serviceWorker.register("/sw.js").catch((error: unknown) => {
+      console.error("Failed to register the offline service worker:", error);
+    });
   }, []);
 
   const loadMyPredictions = useCallback(
@@ -216,6 +245,8 @@ export function MatchCentre({ matchId }: { matchId: string }) {
           aria-labelledby={`tab-${activeTab}`}
           tabIndex={0}
         >
+          {activeTab === "scorecard" && <ScorecardPanel match={match} />}
+
           {activeTab === "commentary" && (
             <div className="space-y-3">
               {latestSummary && (

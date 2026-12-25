@@ -103,6 +103,8 @@ npm run dev
 
 Open `http://localhost:3000`.
 
+If `npm run dev` reports `EADDRINUSE` on port 3000, a frontend dev server is already running. Reuse it at `http://localhost:3000` instead of starting a second one. To restart it, press `Ctrl+C` in the terminal running that server, wait for the port to be released, and then run `npm run dev` once.
+
 ### Option B — Multi-Replica Docker Stack (Redis Pub/Sub + Nginx)
 
 ```powershell

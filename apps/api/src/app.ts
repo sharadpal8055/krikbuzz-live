@@ -19,7 +19,9 @@ export function createApp() {
   app.use(
     cors({
       origin: (origin, callback) => {
-        if (!origin || env.corsOrigins.includes(origin)) {
+        const isLocalhost =
+          /^http:\/\/(localhost|127\.0\.0\.1):(3000|3001)$/.test(origin ?? "");
+        if (!origin || isLocalhost || env.corsOrigins.includes(origin)) {
           callback(null, true);
           return;
         }

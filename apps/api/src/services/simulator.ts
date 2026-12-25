@@ -247,6 +247,14 @@ broadcastBall(matchId, seq, {
     striker: result.nextState.striker,
     nonStriker: result.nextState.nonStriker,
     nextBowler: result.nextState.bowler,
+    scorecard: {
+      striker: result.nextState.striker,
+      nonStriker: result.nextState.nonStriker,
+      bowler: result.nextState.bowler,
+      extras: result.nextState.extras,
+      battingStats: result.nextState.battingStats,
+      bowlingStats: result.nextState.bowlingStats,
+    },
   });
   // Persist next match state without touching nextSeq
   let updatedMatch: IMatch | null;

@@ -1,7 +1,9 @@
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
+import { createServer } from "node:http";
 import type { Express } from "express";
 import request from "supertest";
 import { MongoMemoryServer } from "mongodb-memory-server";
+import { WebSocket, type RawData } from "ws";
 
 const ADMIN_EMAIL = "admin@krikbuzz.test";
 const ADMIN_PASSWORD = "AdminTestPassword123!";
@@ -13,6 +15,36 @@ interface LeaderboardTopRow {
   points: number;
   exactHits: number;
   scoredPredictions: number;
+}
+
+function waitForWsMessage(
+  socket: WebSocket,
+  expectedType: string
+): Promise<Record<string, unknown>> {
+  return new Promise((resolve, reject) => {
+    const timeout = setTimeout(() => {
+      cleanup();
+      reject(new Error(`Timed out waiting for WebSocket message '${expectedType}'`));
+    }, 5_000);
+    const cleanup = () => {
+      clearTimeout(timeout);
+      socket.off("message", onMessage);
+      socket.off("error", onError);
+    };
+    const onMessage = (data: RawData) => {
+      const message = JSON.parse(data.toString()) as Record<string, unknown>;
+      if (message.type !== expectedType) return;
+      cleanup();
+      resolve(message);
+    };
+    const onError = (error: Error) => {
+      cleanup();
+      reject(error);
+    };
+
+    socket.on("message", onMessage);
+    socket.on("error", onError);
+  });
 }
 
 let mongod: MongoMemoryServer;
@@ -220,6 +252,76 @@ describe("Krikbuzz Live HTTP contract suite", () => {
     expect(top?.points).toBe(10);
     expect(top?.exactHits).toBe(1);
     expect(top?.scoredPredictions).toBe(1);
+  });
+
+  it("broadcasts updated batter and bowler figures with each live ball", async () => {
+    const { closeWebSocketHub, initWebSocketHub } = await import("../src/ws/hub");
+    const server = createServer(app);
+    initWebSocketHub(server);
+
+    let socket: WebSocket | null = null;
+    try {
+      await new Promise<void>((resolve, reject) => {
+        server.once("error", reject);
+        server.listen(0, "127.0.0.1", resolve);
+      });
+      const address = server.address();
+      if (!address || typeof address === "string") {
+        throw new Error("Could not determine WebSocket test server port");
+      }
+
+      socket = new WebSocket(`ws://127.0.0.1:${address.port}/ws?matchId=demo`);
+      const snapshotPromise = waitForWsMessage(socket, "snapshot");
+      await new Promise<void>((resolve, reject) => {
+        socket?.once("open", resolve);
+        socket?.once("error", reject);
+      });
+      const snapshot = await snapshotPromise;
+      const beforeMatch = snapshot.match as {
+        extras: number;
+        battingStats: Array<{ name: string; runs: number }>;
+        bowlingStats: Array<{ name: string; runsConceded: number }>;
+      };
+      const ballPromise = waitForWsMessage(socket, "ball");
+      const simulationPromise = request(app)
+        .post("/api/matches/demo/simulate")
+        .set("Authorization", `Bearer ${adminToken}`)
+        .send({ runsOffBat: 4, extraType: "NB" });
+      const [ballMessage, simulation] = await Promise.all([
+        ballPromise,
+        simulationPromise,
+      ]);
+
+      expect(simulation.status).toBe(200);
+      const scorecard = ballMessage.scorecard as {
+        extras: number;
+        battingStats: Array<{ name: string; runs: number }>;
+        bowlingStats: Array<{ name: string; runsConceded: number }>;
+      };
+      const simulatedBall = simulation.body.ball as { batter: string; bowler: string };
+      const batterRunsBefore =
+        beforeMatch.battingStats.find((stat) => stat.name === simulatedBall.batter)?.runs ??
+        0;
+      const bowlerRunsBefore =
+        beforeMatch.bowlingStats.find((stat) => stat.name === simulatedBall.bowler)
+          ?.runsConceded ?? 0;
+
+      expect(ballMessage.type).toBe("ball");
+      expect(
+        scorecard.battingStats.find((stat) => stat.name === simulatedBall.batter)?.runs
+      ).toBe(batterRunsBefore + 4);
+      expect(
+        scorecard.bowlingStats.find((stat) => stat.name === simulatedBall.bowler)
+          ?.runsConceded
+      ).toBe(bowlerRunsBefore + 5);
+      expect(scorecard.extras).toBe(beforeMatch.extras + 1);
+    } finally {
+      socket?.close();
+      await closeWebSocketHub();
+      await new Promise<void>((resolve, reject) => {
+        server.close((error) => (error ? reject(error) : resolve()));
+      });
+    }
   });
 
   it("chat handles GET 200, POST 201, 400 empty, 422 moderation, and 429 rate limit", async () => {

@@ -1,9 +1,37 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
-import { Bot, Send, Loader2 } from "lucide-react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
+import { Bot, Send, Loader2, Mic, MicOff } from "lucide-react";
 import { api, ApiError } from "@/lib/api";
 import { Button } from "./ui/button";
+
+interface SpeechRecognitionResultLike {
+  transcript: string;
+}
+
+interface SpeechRecognitionSegmentLike {
+  0?: SpeechRecognitionResultLike;
+  isFinal: boolean;
+}
+
+interface SpeechRecognitionEventLike {
+  resultIndex: number;
+  results: ArrayLike<SpeechRecognitionSegmentLike>;
+}
+
+interface SpeechRecognitionLike {
+  lang: string;
+  interimResults: boolean;
+  continuous: boolean;
+  maxAlternatives: number;
+  onresult: ((event: SpeechRecognitionEventLike) => void) | null;
+  onerror: ((event: { error: string }) => void) | null;
+  onend: (() => void) | null;
+  start(): void;
+  stop(): void;
+}
+
+type SpeechRecognitionConstructor = new () => SpeechRecognitionLike;
 
 const SAMPLE_QUESTIONS = [
   "Who is the top scorer?",
@@ -27,6 +55,100 @@ export function AskMatchPanel({ matchId, token }: AskMatchPanelProps) {
   const [question, setQuestion] = useState("");
   const [asking, setAsking] = useState(false);
   const [history, setHistory] = useState<AskEntry[]>([]);
+  const [voiceSupported, setVoiceSupported] = useState(false);
+  const [listening, setListening] = useState(false);
+  const [voicePreview, setVoicePreview] = useState("");
+  const [voiceError, setVoiceError] = useState<string | null>(null);
+  const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
+  const finalTranscriptsRef = useRef(new Map<number, string>());
+
+  useEffect(() => {
+    const speechWindow = window as Window & {
+      SpeechRecognition?: SpeechRecognitionConstructor;
+      webkitSpeechRecognition?: SpeechRecognitionConstructor;
+    };
+    setVoiceSupported(
+      Boolean(speechWindow.SpeechRecognition || speechWindow.webkitSpeechRecognition)
+    );
+
+    return () => recognitionRef.current?.stop();
+  }, []);
+
+  const toggleVoiceInput = () => {
+    const speechWindow = window as Window & {
+      SpeechRecognition?: SpeechRecognitionConstructor;
+      webkitSpeechRecognition?: SpeechRecognitionConstructor;
+    };
+    const SpeechRecognition =
+      speechWindow.SpeechRecognition || speechWindow.webkitSpeechRecognition;
+    if (!SpeechRecognition) {
+      setVoiceError("Voice input is not supported by this browser. Type your question instead.");
+      return;
+    }
+
+    if (recognitionRef.current) {
+      recognitionRef.current.stop();
+      return;
+    }
+
+    setVoiceError(null);
+    setVoicePreview("");
+    finalTranscriptsRef.current.clear();
+    const recognition = new SpeechRecognition();
+    recognition.lang = navigator.language;
+    recognition.interimResults = true;
+    recognition.continuous = false;
+    recognition.maxAlternatives = 1;
+    recognition.onresult = (event) => {
+      let interimTranscript = "";
+      for (let index = event.resultIndex; index < event.results.length; index++) {
+        const result = event.results[index];
+        const transcript = result[0]?.transcript.trim();
+        if (!transcript) continue;
+
+        if (result.isFinal) {
+          finalTranscriptsRef.current.set(index, transcript);
+        } else {
+          interimTranscript = transcript;
+        }
+      }
+      setVoicePreview(interimTranscript);
+    };
+    recognition.onerror = (event) => {
+      setVoiceError(
+        event.error === "not-allowed"
+          ? "Allow microphone access in your browser to use voice input."
+          : "Voice input could not start. Try again or type your question."
+      );
+    };
+    recognition.onend = () => {
+      const transcript = [...finalTranscriptsRef.current.values()].join(" ").trim();
+      if (transcript) {
+        setQuestion((current) =>
+          `${current}${current && !current.endsWith(" ") ? " " : ""}${transcript}`.slice(
+            0,
+            240
+          )
+        );
+      }
+      finalTranscriptsRef.current.clear();
+      recognitionRef.current = null;
+      setListening(false);
+      setVoicePreview("");
+    };
+
+    try {
+      recognitionRef.current = recognition;
+      setListening(true);
+      recognition.start();
+    } catch {
+      recognitionRef.current = null;
+      setListening(false);
+      finalTranscriptsRef.current.clear();
+      setVoicePreview("");
+      setVoiceError("Voice input could not start. Try again or type your question.");
+    }
+  };
 
   const submitQuestion = async (raw: string) => {
     const q = raw.trim();
@@ -82,10 +204,38 @@ export function AskMatchPanel({ matchId, token }: AskMatchPanelProps) {
             aria-label="Ask a question about the match"
             className="min-w-0 flex-1 rounded-lg border border-stadium-border bg-stadium-bg px-3 py-2 text-sm text-white placeholder:text-slate-500"
           />
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            onClick={toggleVoiceInput}
+            disabled={asking}
+            aria-label={listening ? "Stop voice input" : "Start voice input"}
+            aria-pressed={listening}
+            title={
+              voiceSupported
+                ? listening
+                  ? "Stop voice input"
+                  : "Ask by voice"
+                : "Voice input is not supported by this browser"
+            }
+          >
+            {listening ? <MicOff className="h-4 w-4" /> : <Mic className="h-4 w-4" />}
+          </Button>
           <Button type="submit" size="icon" disabled={asking || !question.trim()} aria-label="Ask question">
             {asking ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
           </Button>
         </form>
+        {voicePreview && (
+          <p aria-live="polite" className="mt-2 text-xs text-stadium-muted">
+            Listening: {voicePreview}
+          </p>
+        )}
+        {voiceError && (
+          <p role="status" className="mt-2 text-xs text-amber-300">
+            {voiceError}
+          </p>
+        )}
 
         <div className="mt-2.5 flex flex-wrap gap-1.5">
           {SAMPLE_QUESTIONS.map((sample) => (

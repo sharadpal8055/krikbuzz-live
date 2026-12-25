@@ -22,6 +22,16 @@ interface OfflineSnapshot {
   savedAt: string;
 }
 
+type LiveScorecardSnapshot = Pick<
+  MatchState,
+  "striker" | "nonStriker" | "bowler" | "extras" | "battingStats" | "bowlingStats"
+>;
+
+interface LiveBallMessage extends BallEvent {
+  nextBowler?: string;
+  scorecard?: LiveScorecardSnapshot;
+}
+
 function calcOvers(legalBalls: number): string {
   const safe = Math.max(0, Math.floor(legalBalls));
   return `${Math.floor(safe / 6)}.${safe % 6}`;
@@ -94,12 +104,13 @@ export function useMatchSocket(matchId: string) {
   );
 
   const upsertBall = useCallback(
-    (incoming: BallEvent, isLive: boolean) => {
+    (incoming: LiveBallMessage, isLive: boolean) => {
       const existing = ballsMapRef.current.get(incoming.seq);
       const isNew = !existing;
+      const { nextBowler, scorecard, ...ball } = incoming;
       ballsMapRef.current.set(incoming.seq, {
         ...existing,
-        ...incoming,
+        ...ball,
       });
 
       if (ballsMapRef.current.size > MAX_BALLS_IN_VIEW + 40) {
@@ -138,9 +149,12 @@ export function useMatchSocket(matchId: string) {
             target: snap.target,
             currentOver: nextOver,
             nextOpenOver,
-            striker: incoming.striker ?? prev.striker,
-            nonStriker: incoming.nonStriker ?? prev.nonStriker,
-            bowler: incoming.bowler ?? prev.bowler,
+            striker: scorecard?.striker ?? incoming.striker ?? prev.striker,
+            nonStriker: scorecard?.nonStriker ?? incoming.nonStriker ?? prev.nonStriker,
+            bowler: scorecard?.bowler ?? nextBowler ?? incoming.bowler ?? prev.bowler,
+            extras: scorecard?.extras ?? prev.extras,
+            battingStats: scorecard?.battingStats ?? prev.battingStats,
+            bowlingStats: scorecard?.bowlingStats ?? prev.bowlingStats,
             lastSeq: Math.max(prev.lastSeq, incoming.seq),
           };
           latestMatchRef.current = updated;
@@ -339,7 +353,7 @@ export function useMatchSocket(matchId: string) {
         }
 
         if (type === "ball" && typeof msg.seq === "number") {
-          upsertBall(msg as unknown as BallEvent, !replayingRef.current);
+          upsertBall(msg as unknown as LiveBallMessage, !replayingRef.current);
           return;
         }
 

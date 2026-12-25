@@ -62,6 +62,18 @@ export function ScoreboardHeader({
     match && match.innings === 2
       ? Math.max(0, match.oversPerInnings * 6 - match.legalBalls)
       : null;
+  const strikerStats = match?.battingStats.find(
+    (player) => player.name === match.striker
+  );
+  const nonStrikerStats = match?.battingStats.find(
+    (player) => player.name === match.nonStriker
+  );
+  const bowlerStats = match?.bowlingStats.find(
+    (player) => player.name === match.bowler
+  );
+  const bowlerOvers = bowlerStats
+    ? `${Math.floor(bowlerStats.legalBalls / 6)}.${bowlerStats.legalBalls % 6}`
+    : "0.0";
 
   return (
     <header className="sticky top-0 z-30 border-b border-stadium-border bg-stadium-surface/95 backdrop-blur-md">
@@ -156,14 +168,40 @@ export function ScoreboardHeader({
               </div>
             </div>
 
-            <div className="mt-2 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 border-t border-stadium-border/70 pt-1.5 text-[11px] text-slate-300">
-              <div className="truncate">
-                <span className="font-semibold text-white">{match.striker}*</span>
-                <span className="mx-1.5 text-stadium-muted">·</span>
-                <span>{match.nonStriker}</span>
+            <div className="mt-2 grid grid-cols-2 gap-2 border-t border-stadium-border/70 pt-1.5 text-[11px] text-slate-300">
+              <div className="min-w-0">
+                <p className="mb-0.5 text-[9px] font-bold uppercase tracking-wide text-stadium-muted">
+                  At crease
+                </p>
+                <p className="truncate">
+                  <span className="font-semibold text-white">{match.striker}*</span>
+                  <span className="ml-1 tabular-nums font-bold text-amber-300">
+                    {strikerStats ? `${strikerStats.runs} (${strikerStats.balls})` : "0 (0)"}
+                  </span>
+                </p>
+                <p className="truncate">
+                  <span className="font-medium text-slate-200">{match.nonStriker}</span>
+                  <span className="ml-1 tabular-nums font-bold text-slate-100">
+                    {nonStrikerStats
+                      ? `${nonStrikerStats.runs} (${nonStrikerStats.balls})`
+                      : "0 (0)"}
+                  </span>
+                </p>
               </div>
-              <div className="truncate text-stadium-muted">
-                Bowl: <span className="font-medium text-slate-200">{match.bowler}</span>
+              <div className="min-w-0 text-right">
+                <p className="mb-0.5 text-[9px] font-bold uppercase tracking-wide text-stadium-muted">
+                  Bowling
+                </p>
+                <p className="truncate font-medium text-slate-200">{match.bowler}</p>
+                <p
+                  className="tabular-nums font-bold text-emerald-300"
+                  aria-label={`${bowlerStats?.wickets ?? 0} wickets for ${bowlerStats?.runsConceded ?? 0} runs in ${bowlerOvers} overs`}
+                >
+                  {bowlerStats?.wickets ?? 0}/{bowlerStats?.runsConceded ?? 0}
+                  <span className="ml-1 font-medium text-slate-300">
+                    ({bowlerOvers} ov)
+                  </span>
+                </p>
               </div>
             </div>
 

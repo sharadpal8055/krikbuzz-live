@@ -1,5 +1,5 @@
 import mongoose, { Schema, type Model } from "mongoose";
-import webpush from "web-push";
+import webpush = require("web-push");
 import type { IBall } from "../models";
 import { registerBallCreatedHook } from "./simulator";
 

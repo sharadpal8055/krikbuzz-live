@@ -39,7 +39,7 @@ export function WicketAlertButton({ matchId }: { matchId: string }) {
         if (cancelled) return;
         if (!res.enabled || !res.publicKey) return;
         setPublicKey(res.publicKey);
-        const reg = await navigator.serviceWorker.getRegistration("/sw.js");
+        const reg = await navigator.serviceWorker.getRegistration();
         const existing = await reg?.pushManager.getSubscription();
         if (!cancelled && existing) setSubscribed(true);
       })
