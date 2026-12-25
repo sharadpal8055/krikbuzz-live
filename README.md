@@ -1,4 +1,4 @@
-<img width="1262" height="1198" alt="Screenshot 2026-12-26 002735" src="https://github.com/user-attachments/assets/9e090eff-f8f4-42a4-83ac-8285a9169a5f" />
+
 # Krikbuzz Live
 
 Mobile-first, real-time cricket match centre featuring sub-second WebSocket ball fan-out, monotonic sequence replay, over-run predictions with atomic auto-scoring, rate-limited & moderated fan chat, grounded AI Q&A with numeric verification, and an always-live T5 simulation loop.
@@ -15,7 +15,8 @@ Mobile-first, real-time cricket match centre featuring sub-second WebSocket ball
 *Every delivery lands in real time with monotonic `#seq` IDs, live strike/bowler tracking, grounded commentary, and automatic 3-bullet innings recaps.*
 
 ![Krikbuzz Live commentary feed with live scoreboard, innings highlights, and sequenced ball-by-ball updates]
-<img width="1262" height="1198" alt="Screenshot 2026-12-26 002735" src="https://github.com/user-attachments/assets/d617979e-7900-4152-9900-072e5f4091ab" />
+<img width="1376" height="1198" alt="image" src="https://github.com/user-attachments/assets/91600bc4-846b-4bff-9dfc-e7c7a96bb496" />
+
 
 ---
 
