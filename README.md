@@ -1,3 +1,4 @@
+<img width="1262" height="1198" alt="Screenshot 2026-12-26 002735" src="https://github.com/user-attachments/assets/9e090eff-f8f4-42a4-83ac-8285a9169a5f" />
 # Krikbuzz Live
 
 Mobile-first, real-time cricket match centre featuring sub-second WebSocket ball fan-out, monotonic sequence replay, over-run predictions with atomic auto-scoring, rate-limited & moderated fan chat, grounded AI Q&A with numeric verification, and an always-live T5 simulation loop.
@@ -13,49 +14,53 @@ Mobile-first, real-time cricket match centre featuring sub-second WebSocket ball
 ### 1. Sub-Second Live Feed, Monotonic `seq` & AI Innings Highlights
 *Every delivery lands in real time with monotonic `#seq` IDs, live strike/bowler tracking, grounded commentary, and automatic 3-bullet innings recaps.*
 
-![Krikbuzz Live commentary feed with live scoreboard, innings highlights, and sequenced ball-by-ball updates](./docs/screenshots/01-live-commentary.png)
+![Krikbuzz Live commentary feed with live scoreboard, innings highlights, and sequenced ball-by-ball updates]
+<img width="1262" height="1198" alt="Screenshot 2026-12-26 002735" src="https://github.com/user-attachments/assets/d617979e-7900-4152-9900-072e5f4091ab" />
 
 ---
 
 ### 2. Broadcast-Grade Live Scorecard — Accurate to the Legal Ball
 *Full batting and bowling breakdowns with dismissals, boundaries, extras reconciliation, strike rates, and economy updated ball by ball.*
 
-![Krikbuzz Live batting and bowling scorecard with extras reconciliation and economy rates](./docs/screenshots/02-live-scorecard.png)
+![Krikbuzz Live batting and bowling scorecard with extras reconciliation and economy rates]<img width="1273" height="1198" alt="Screenshot 2026-12-26 002744" src="https://github.com/user-attachments/assets/975ae648-9785-4f64-8c84-ae5c5107f5b8" />
 
 ---
 
 ### 3. Predict Every Over Before Ball One — Locked & Auto-Scored
 *Choose `0–5`, `6–10`, or `11+` runs before the over starts; unique DB locks prevent duplicates and atomic scoring awards `10 / 3 / 0` points on over end.*
 
-![Krikbuzz Live next-over prediction lock and recent scored prediction history](./docs/screenshots/03-over-predictions.png)
+![Krikbuzz Live next-over prediction lock and recent scored prediction history]<img width="1138" height="1111" alt="Screenshot 2026-12-26 002759" src="https://github.com/user-attachments/assets/7e59cc99-386a-47a1-a4e7-a8bb8aea2970" />
+
 
 ---
 
 ### 4. Real-Time Fan Leaderboard — Exact Hits, Adjacent Calls & Live Ranks
 *Server-side tally of exact (`E`) and close (`C`) predictions streamed live over WebSockets with instant `YOU` highlighting.*
 
-![Krikbuzz Live fan leaderboard displaying exact and close prediction hit counts and total points](./docs/screenshots/04-leaderboard.png)
+![Krikbuzz Live fan leaderboard displaying exact and close prediction hit counts and total points]<img width="1175" height="837" alt="Screenshot 2026-12-26 002804" src="https://github.com/user-attachments/assets/88462a53-c330-4d19-b06b-8fc1cbcb2434" />
+
 
 ---
 
 ### 5. Stadium Fan Chat — Live, Moderated & Flood-Proof
 *Per-match WebSocket chat guarded by a `5 messages / 10s` sliding-window rate limiter (`HTTP 429`) and hybrid English/Hinglish/LLM abuse moderation (`HTTP 422`).*
 
-![Krikbuzz Live moderated and rate-limited fan chat room with real-time message bubbles](./docs/screenshots/05-fan-chat.png)
+![Krikbuzz Live moderated and rate-limited fan chat room with real-time message bubbles]<img width="1407" height="1198" alt="Screenshot 2026-12-26 002829" src="https://github.com/user-attachments/assets/0decee85-b650-4fe6-bb13-86263ec1004c" />
 
 ---
 
 ### 6. Ask the Match (Text + Voice) — Grounded Answers, Zero Made-Up Stats
 *Powered by `gemini-3.1-flash-lite` at `temperature: 0` against MongoDB-derived `MATCH_DATA`, protected by a regex numeric verifier and safe refusal—now with Web Speech mic input.*
 
-![Krikbuzz Live Ask the Match tab with voice microphone button and grounded live run rate answer](./docs/screenshots/06-ask-the-match-voice.png)
+![Krikbuzz Live Ask the Match tab with voice microphone button and grounded live run rate answer]<img width="1307" height="927" alt="Screenshot 2026-12-26 002836" src="https://github.com/user-attachments/assets/4688de43-2c07-4ce3-ad46-20b0185d886a" />
+
 
 ---
 
 ### 7. Admin Control Panel — Live Match Injection & Wicket Push Triggers
 *Protected by Bearer JWT and server-side `requireRole("admin")`; inject runs, extras, wickets (triggering VAPID Web Push alerts), or instant 6-ball bursts.*
 
-![Krikbuzz Live role-gated admin control panel triggering a live bowled wicket delivery](./docs/screenshots/07-admin-control-panel.png)
+![Krikbuzz Live role-gated admin control panel triggering a live bowled wicket delivery]<img width="1197" height="998" alt="Screenshot 2026-12-26 002919" src="https://github.com/user-attachments/assets/58dec328-8932-4c02-bf62-0d8aebda18a6" />
 
 ---
 
