@@ -133,7 +133,7 @@ node scripts/load-test-ws.mjs wss://[krikbuzz-live-ya49.onrender.com/ws](https:/
 | Architecture & day-by-day plan | Gemini chat collaborator | Scoped stack to Render Free + Vercel Hobby + MongoDB Atlas; verified Render `devDependencies` and `tsconfig.json` build flags |
 | Backend scaffolding (`simulators`, `hub`, `statsEngine`, `aiService`, `redis`) | Gemini-generated TypeScript drafts | Reviewed atomic `$inc` / `findOneAndUpdate` guards, debugged Atlas `family: 4` timeouts, fixed hook return type mismatch |
 | Frontend components & styling (`apps/web`) | Gemini-generated Next.js/Tailwind components | Verified `390×844` mobile layout, fixed `useRef` generic paste typo, aligned Day 5 props across `useMatchSocket` & `ScoreboardHeader` |
-| Tests & docs (`grounding.test.ts`, `contract.test.ts`, `README`, `ARCHITECTURE`) | Gemini-drafted test & doc templates | Converted `grounding.test.ts` to Vitest, validated live endpoints and production Render logs, updated live URLs |
+| Tests & docs (`grounding.test.ts`, `contract.test.ts`, `README`, `ARCHITECTURE`) | Gemini-drafted test & doc templates | Converted `grounding.test.ts` to Vitest, validated live endpoints and production Render logs, updated live URLs  |
 
 ### B. Runtime AI Inside Krikbuzz Live
 - **Commentary:** Asynchronous single-ball Gemini REST calls (`AbortController` bounded, watcher guard skips calls when `clients === 0`), number-checked against ball payload, with vivid template fallback.
