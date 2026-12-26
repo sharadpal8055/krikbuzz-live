@@ -4,7 +4,7 @@
 Mobile-first, real-time cricket match centre featuring sub-second WebSocket ball fan-out, monotonic sequence replay, over-run predictions with atomic auto-scoring, rate-limited & moderated fan chat, grounded AI Q&A with numeric verification, and an always-live T5 simulation loop.
 
 - **Live Frontend (Vercel):** https://krikbuzz-live-weld.vercel.app
-- **Live API (Render):** https://krikbuzz-live-ya49.onrender.com
+- **Live API (Render):** https://krikbuzz-live-ya49.onrender.com      (wait atleast 50 sec (inactivity due to free tier))
 - **Live WebSocket (Render):** `wss://krikbuzz-live-ya49.onrender.com/ws`
 - **Health Check:** [`GET /api/health`](https://krikbuzz-live-ya49.onrender.com/api/health)
 - **Architecture Deep-Dive:** [`ARCHITECTURE.md`](./ARCHITECTURE.md)
